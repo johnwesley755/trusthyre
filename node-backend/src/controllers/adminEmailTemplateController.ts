@@ -196,7 +196,10 @@ export async function sendTestEmail(c: Context) {
     if (id && id !== 'new') {
       try {
         template = await EmailTemplateManagerService.getTemplateById(id);
-      } catch {
+      } catch (err: any) {
+        if (!body.html_content) {
+          return c.json({ success: false, message: err?.message || 'Email template not found.' }, 404);
+        }
         // template not yet persisted, proceed with body content
       }
     }

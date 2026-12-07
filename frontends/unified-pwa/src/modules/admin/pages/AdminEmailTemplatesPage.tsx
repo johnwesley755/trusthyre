@@ -55,7 +55,10 @@ export const AdminEmailTemplatesPage: React.FC = () => {
 
   const quickTestMutation = useMutation({
     mutationFn: ({ id, email }: { id: string; email: string }) =>
-      adminEmailTemplateService.sendTestEmail(id, email),
+      adminEmailTemplateService.sendTestEmail(id, email, {
+        html_content: quickTestTemplate?.html_content,
+        subject: quickTestTemplate?.subject,
+      }),
     onSuccess: () => {
       toast.success(`Test email dispatched to ${quickTestEmail}`);
       setQuickTestTemplate(null);
