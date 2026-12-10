@@ -52,7 +52,11 @@ export interface ScraperJobRecord {
   experience_years_required?: number;
   city?: string;
   location?: string;
+  address?: string;
   budget?: number;
+  payout_frequency?: string;
+  skills?: string[];
+  additional_details?: Record<string, any>;
   status: string;
   is_external: boolean;
   source_name?: string;

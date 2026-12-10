@@ -275,13 +275,46 @@ class ApnaDirectAdapter(BaseSourceAdapter):
 
         category = VernacularTradeMapper.get_category_for_trade(title)
 
+        # Extract numeric minimum experience years
+        exp_years = 0
+        exp_str = str(extra_specs.get("Experience") or "")
+        if not exp_str and requirements:
+            exp_str = " ".join(str(r) for r in requirements)
+        exp_match = re.search(r'(\d+)\s*(?:\+)?\s*(?:yr|year)', exp_str, re.IGNORECASE)
+        if exp_match:
+            exp_years = int(exp_match.group(1))
+
+        # Build structured additional_details for jobs.alternate_sources
+        clean_skills = list(dict.fromkeys([str(s).strip() for s in skills if str(s).strip()]))
+        clean_benefits = list(dict.fromkeys([str(b).strip() for b in benefits if str(b).strip()]))
+        additional_details = {
+            "department": extra_specs.get("Department") or None,
+            "roleCategory": extra_specs.get("Role / Category") or extra_specs.get("Role") or None,
+            "employmentType": extra_specs.get("Employment Type") or "Full Time",
+            "shift": shifts_text or extra_specs.get("Shift") or None,
+            "experience": exp_str or (f"{exp_years} years" if exp_years > 0 else "Fresher"),
+            "experienceYearsRequired": exp_years,
+            "education": extra_specs.get("Education") or None,
+            "englishLevel": extra_specs.get("English") or extra_specs.get("English level") or None,
+            "gender": extra_specs.get("Gender") or None,
+            "workMode": extra_specs.get("Work Mode") or None,
+            "perks": clean_benefits,
+            "skills": clean_skills,
+        }
+        # Remove None values
+        additional_details = {k: v for k, v in additional_details.items() if v is not None}
+
         return RawJobRecord(
             title=title.strip(),
             company_name=(company or "Verified Employer").strip(),
             city=default_city,
             location=loc_str,
+            address=loc_str,
             category=category,
             description=final_jd,
+            skills=clean_skills,
+            additional_details=additional_details,
+            experience_years=exp_years,
             salary_min=s_min,
             salary_max=s_max,
             salary_raw=s_raw,

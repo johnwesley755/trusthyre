@@ -16,9 +16,12 @@ class RawJobRecord(BaseModel):
     company_website: Optional[str] = None
     city: Optional[str] = None
     location: Optional[str] = None
+    address: Optional[str] = None
     category: Optional[str] = None
     industry: Optional[str] = None
     description: Optional[str] = None
+    skills: Optional[List[str]] = None
+    additional_details: Optional[Dict[str, Any]] = None
     salary_min: Optional[float] = None
     salary_max: Optional[float] = None
     salary_period: Optional[str] = "MONTHLY"
@@ -42,7 +45,11 @@ class JobResponse(BaseModel):
     experience_years_required: Optional[int] = 0
     city: Optional[str] = None
     location: Optional[str] = None
+    address: Optional[str] = None
     budget: Optional[float] = None
+    payout_frequency: Optional[str] = None
+    skills: Optional[List[str]] = None
+    additional_details: Optional[Dict[str, Any]] = None
     status: str
     is_external: bool
     source_name: Optional[str] = None

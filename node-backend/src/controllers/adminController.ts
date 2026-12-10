@@ -507,8 +507,16 @@ export const syncExternalJobs = async (c: Context) => {
     // Upsert into prisma.jobs so admin panel displays jobs immediately in Pending Review in parallel
     if (Array.isArray(result.items) && result.items.length > 0) {
       await Promise.allSettled(
-        result.items.map((item) =>
-          prisma.jobs.upsert({
+        result.items.map(async (item) => {
+          const extraDetails = item.additional_details || {};
+          const alternateSourcesPayload = {
+            additional_details: {
+              ...extraDetails,
+              ...(Array.isArray(item.skills) && item.skills.length > 0 ? { skills: item.skills } : {}),
+            },
+          };
+
+          await prisma.jobs.upsert({
             where: { id: item.id },
             create: {
               id: item.id,
@@ -519,23 +527,63 @@ export const syncExternalJobs = async (c: Context) => {
               industry: detectJobIndustry(item.title, item.industry),
               experience_years_required: item.experience_years_required || 0,
               budget: item.budget ? Number(item.budget) : null,
+              payout_frequency: item.payout_frequency || 'MONTHLY',
               status: 'PENDING_REVIEW',
               city: item.city || body.city || 'Chennai',
               location: item.location || item.city || body.city || 'Chennai',
+              address: item.address || item.location || '',
               is_external: true,
               source_name: item.source_name || 'Web Discovery',
               source_url: item.source_url || '',
               cover_image_url: item.cover_image_url || resolveTradeCoverImage(item.title, item.industry),
               source_hash: item.source_hash || item.id,
               external_id: item.external_id || item.id,
+              alternate_sources: alternateSourcesPayload as any,
               created_at: item.created_at ? new Date(item.created_at) : new Date(),
               updated_at: new Date(),
             },
             update: {
+              description: item.description || undefined,
+              experience_years_required: item.experience_years_required != null ? item.experience_years_required : undefined,
+              budget: item.budget ? Number(item.budget) : undefined,
+              address: item.address || item.location || undefined,
+              alternate_sources: alternateSourcesPayload as any,
               last_verified_at: new Date(),
+              updated_at: new Date(),
             },
-          })
-        )
+          });
+
+          const skillsStr = Array.isArray(item.skills) ? item.skills.join(', ') : '';
+          await prisma.job_search_index.upsert({
+            where: { job_id: item.id },
+            update: {
+              title: item.title,
+              description: item.description || '',
+              category: detectJobIndustry(item.title, item.industry),
+              location: item.location || item.city || body.city || 'Chennai',
+              city: item.city || body.city || 'Chennai',
+              address: item.address || item.location || '',
+              required_skills: skillsStr,
+              budget: item.budget ? Number(item.budget) : null,
+              last_updated_at: new Date(),
+            },
+            create: {
+              job_id: item.id,
+              title: item.title,
+              description: item.description || '',
+              category: detectJobIndustry(item.title, item.industry),
+              location: item.location || item.city || body.city || 'Chennai',
+              city: item.city || body.city || 'Chennai',
+              address: item.address || item.location || '',
+              required_skills: skillsStr,
+              budget: item.budget ? Number(item.budget) : null,
+              status: 'PENDING_REVIEW',
+              employer_name: item.employer_name || 'Verified Employer',
+              indexed_at: new Date(),
+              last_updated_at: new Date(),
+            },
+          }).catch(() => {});
+        })
       );
       await LeadService.syncLeadsFromScrapedJobs().catch(() => {});
     }

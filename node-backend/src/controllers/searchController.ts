@@ -232,7 +232,14 @@ export const searchJobs = async (c: Context) => {
           location: j.location || '',
           city: j.city || '',
           budget: j.budget ? Number(j.budget) : 0,
-          experienceYearsRequired: j.experience_years_required != null ? Number(j.experience_years_required) : 0,
+          experienceYearsRequired: (() => {
+            const extraExp = additionalDetails.experience != null && String(additionalDetails.experience).trim() !== ''
+              ? parseInt(String(additionalDetails.experience), 10)
+              : NaN;
+            if (!isNaN(extraExp)) return extraExp;
+            if (additionalDetails.experienceYearsRequired != null) return Number(additionalDetails.experienceYearsRequired);
+            return j.experience_years_required != null ? Number(j.experience_years_required) : 0;
+          })(),
           experienceLevel: 'Standard',
           status: isJobExpired ? 'EXPIRED' : (j.status || 'OPEN'),
           expiresAt: (j.expires_at || effectiveExpiry)?.toISOString(),

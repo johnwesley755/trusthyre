@@ -20,13 +20,18 @@ def clean_html_to_text(raw_html: str) -> str:
     # Unescape HTML entities
     text = html.unescape(text)
     
-    # Replace line breaks and paragraph closings with newlines
-    text = re.sub(r'<(?:br|br\s*/|/p|/div|/tr)>', '\n', text, flags=re.IGNORECASE)
+    # Replace line breaks, headings, and block closings with newlines
+    text = re.sub(r'<(?:br\s*/?|/p|/div|/tr|/ul|/ol|/h[1-6])>', '\n', text, flags=re.IGNORECASE)
     # Convert list items to markdown bullets
     text = re.sub(r'<li[^>]*>', '\n- ', text, flags=re.IGNORECASE)
     text = re.sub(r'</li>', '', text, flags=re.IGNORECASE)
     # Strip remaining HTML tags
     text = re.sub(r'<[^>]+>', ' ', text)
+
+    # Split inline bullet markers (e.g. " * Petrol Allowance * Daily Allowance" or " • Item") onto new lines
+    text = re.sub(r'(?<!\n)\s+[•\*]\s+(?=[A-Z0-9₹])', '\n- ', text)
+    # Normalize leading "* " or "• " at start of lines to "- "
+    text = re.sub(r'(?m)^[ \t]*[•\*][ \t]+', '- ', text)
     
     # Normalize excessive spaces and blank lines
     lines = [re.sub(r'[ \t]+', ' ', line).strip() for line in text.split('\n')]
