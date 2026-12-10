@@ -195,9 +195,21 @@ class ApnaDirectAdapter(BaseSourceAdapter):
                     if isinstance(loc_obj, dict):
                         addr = loc_obj.get("address", {})
                         if isinstance(addr, dict):
+                            street = addr.get("streetAddress")
                             locality = addr.get("addressLocality")
                             region = addr.get("addressRegion")
+                            postal = addr.get("postalCode")
+                            loc_parts = [p for p in [street, locality, region, postal] if p]
+                            if loc_parts:
+                                extra_specs["FullAddress"] = ", ".join(loc_parts)
                             loc_str = locality or region or default_city
+
+                    if data.get("employmentType") and "Employment Type" not in extra_specs:
+                        extra_specs["Employment Type"] = str(data.get("employmentType")).replace("_", " ").title()
+                    if data.get("occupationalCategory") and "Role / Category" not in extra_specs:
+                        extra_specs["Role / Category"] = str(data.get("occupationalCategory"))
+                    if data.get("industry") and "Department" not in extra_specs:
+                        extra_specs["Department"] = str(data.get("industry"))
 
                     # Salary
                     base_sal = data.get("baseSalary", {})
@@ -235,11 +247,41 @@ class ApnaDirectAdapter(BaseSourceAdapter):
         if not title:
             return None
 
-        # 4. Fallback DOM extraction for Job Description & Highlights
+        # 4. Fallback DOM extraction for Job Description, Role & Eligibility Criteria
         if not raw_desc:
             desc_el = soup.select_one("div[data-testid='job-description'], .job-description, #job-description, article")
             if desc_el:
                 raw_desc = desc_el.decode_contents()
+
+        # Extract structured label-value pairs from Apna DOM (Department, Shift, Experience, Education, Skills, etc.)
+        target_labels = {
+            "work location": "Work location",
+            "department": "Department",
+            "role / category": "Role / Category",
+            "employment type": "Employment Type",
+            "shift": "Shift",
+            "experience": "Experience",
+            "education": "Education",
+            "skills": "Skills",
+            "english level": "English level",
+            "gender": "Gender",
+        }
+        for el in soup.find_all(["p", "span", "div", "dt"]):
+            txt = el.get_text(strip=True).lower()
+            if txt in target_labels:
+                spec_key = target_labels[txt]
+                # Value is typically the next sibling element
+                nxt = el.find_next_sibling()
+                if nxt:
+                    val = nxt.get_text(" ", strip=True)
+                    if val and val.lower() != txt:
+                        extra_specs[spec_key] = val
+                        if spec_key == "Skills":
+                            skills.extend([s.strip() for s in val.split(",") if s.strip()])
+                        elif spec_key == "Shift" and not shifts_text:
+                            shifts_text = val
+
+        logger.debug(f"[{self.id}] Extracted specs for {url}: {list(extra_specs.keys())}, skills={len(skills)}")
 
         # Highlights & Perks from DOM
         for pill in soup.select("span[class*='Pill'], div[class*='highlight'], div[class*='badge']"):
@@ -304,12 +346,14 @@ class ApnaDirectAdapter(BaseSourceAdapter):
         # Remove None values
         additional_details = {k: v for k, v in additional_details.items() if v is not None}
 
+        full_address = extra_specs.pop("Work location", None) or extra_specs.pop("FullAddress", None) or loc_str
+
         return RawJobRecord(
             title=title.strip(),
             company_name=(company or "Verified Employer").strip(),
             city=default_city,
             location=loc_str,
-            address=loc_str,
+            address=full_address,
             category=category,
             description=final_jd,
             skills=clean_skills,
