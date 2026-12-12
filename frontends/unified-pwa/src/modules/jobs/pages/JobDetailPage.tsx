@@ -195,10 +195,11 @@ export default function JobDetailPage() {
     }
   }, [searchParams, user, id]);
 
-  const { data: job, isLoading } = useQuery({
+  const { data: job, isLoading, isError, error, refetch } = useQuery({
     queryKey: queryKeys.jobs.detail(id || ''),
     queryFn: () => jobService.getJobById(id!),
-    enabled: !!id
+    enabled: !!id,
+    retry: 1,
   });
 
   // Seamless SEO URL canonicalization: upgrade legacy /job/:uuid or /job/:slug to /:city/:title/job/:id in browser address bar
@@ -501,10 +502,13 @@ export default function JobDetailPage() {
   }
 
   if (!job) {
+    const status = (error as any)?.response?.status;
+    const isNotFound = !isError || status === 404;
+
     return (
       <div className="w-full min-h-screen p-2 sm:p-3 bg-white dark:bg-[#000000] font-['Onest',system-ui,sans-serif] text-[#0a0a0a] dark:text-zinc-100 transition-colors duration-200">
         <SeoHead
-          title="Job Opening Not Found"
+          title={isNotFound ? "Job Opening Not Found" : "Unable to Load Job Opening"}
           description="This job opening may have been filled or closed by the employer on TrustHyre."
           noIndex={true}
         />
@@ -512,14 +516,30 @@ export default function JobDetailPage() {
           <div className="w-14 h-14 bg-[#f4f4f4] rounded-full flex items-center justify-center mx-auto text-[#717784]">
             <Briefcase className="w-6 h-6" />
           </div>
-          <h2 className="text-xl font-bold">Job Opening Not Found</h2>
-          <p className="text-xs text-[#717784]">This opening may have been filled or closed by the employer.</p>
-          <button 
-            onClick={() => navigate(isEmployer ? '/dashboard' : '/search')}
-            className="px-5 py-2.5 bg-[#0f2f63] text-white rounded-full text-xs font-medium uppercase active:scale-95 transition-all cursor-pointer"
-          >
-            {isEmployer ? 'Go to Dashboard' : 'Browse Other Openings'}
-          </button>
+          <h2 className="text-xl font-bold">
+            {isNotFound ? "Job Opening Not Found" : "Unable to Load Job Opening"}
+          </h2>
+          <p className="text-xs text-[#717784]">
+            {isNotFound
+              ? "This opening may have been filled or closed by the employer."
+              : "A temporary connection issue occurred while loading this job. Please try again."}
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            {!isNotFound && (
+              <button
+                onClick={() => refetch()}
+                className="px-5 py-2.5 bg-emerald-600 text-white rounded-full text-xs font-medium uppercase active:scale-95 transition-all cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
+            <button 
+              onClick={() => navigate(isEmployer ? '/dashboard' : '/search')}
+              className="px-5 py-2.5 bg-[#0f2f63] text-white rounded-full text-xs font-medium uppercase active:scale-95 transition-all cursor-pointer"
+            >
+              {isEmployer ? 'Go to Dashboard' : 'Browse Other Openings'}
+            </button>
+          </div>
         </div>
       </div>
     );

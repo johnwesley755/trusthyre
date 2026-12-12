@@ -7,6 +7,9 @@ import { NotificationDispatcher } from '../services/notificationDispatcher';
 import { SearchAlertService } from '../services/searchAlertService';
 import { ReferralService } from '../services/referralService';
 import { cacheInvalidation } from '../services/cache/cacheInvalidation';
+import { cacheService } from '../services/cache/cacheService';
+import { CacheKeys } from '../services/cache/cacheKeys';
+import { CacheTTL } from '../services/cache/cacheTTL';
 
 const ALLOWED_JOB_STATUSES = ['OPEN', 'ACTIVE', 'IN_PROGRESS', 'COMPLETED', 'EXPIRED', 'CANCELLED', 'CLOSED'];
 
@@ -458,42 +461,40 @@ export const getJobById = async (c: Context) => {
       return c.json(ApiResponse.error("This job listing is pending administrator review and approval"), 404 as any);
     }
 
-    const effectiveExpiry = job.expires_at 
-      ? new Date(job.expires_at) 
-      : (job.created_at ? new Date(new Date(job.created_at).getTime() + 30 * 24 * 60 * 60 * 1000) : null);
-    const isJobExpired = Boolean(
-      job.status === 'EXPIRED' ||
-      job.status === 'CLOSED' ||
-      (effectiveExpiry && effectiveExpiry.getTime() <= Date.now())
-    );
+    const loadDetails = async () => {
+      const isValidUuid = typeof job.employer_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(job.employer_id);
+      const needsSkills = !(job as any).required_skills || String((job as any).required_skills).trim() === '';
 
-    // If job has passed its expiration date and is still marked OPEN, sync status to EXPIRED
-    if (job.status === 'OPEN' && isJobExpired) {
-      await prisma.jobs.update({
-        where: { id },
-        data: { status: 'EXPIRED', updated_at: new Date() }
-      }).catch(() => {});
-      job.status = 'EXPIRED';
-    }
-
-    let employerProfile: any = null;
-
-    // Parallelize employer profile and metadata queries
-    if (job.employer_id) {
-      const [emp, user] = await Promise.all([
-        prisma.employer_profiles.findFirst({
-          where: {
-            OR: [
-              { id: job.employer_id },
-              { user_id: job.employer_id }
-            ]
-          }
-        }),
-        prisma.user_metadata.findUnique({
-          where: { id: job.employer_id }
-        })
+      const [emp, user, indexed, skillsRows] = await Promise.all([
+        isValidUuid
+          ? prisma.employer_profiles.findFirst({
+              where: {
+                OR: [
+                  { id: job.employer_id },
+                  { user_id: job.employer_id }
+                ]
+              }
+            }).catch(() => null)
+          : Promise.resolve(null),
+        isValidUuid
+          ? prisma.user_metadata.findUnique({
+              where: { id: job.employer_id }
+            }).catch(() => null)
+          : Promise.resolve(null),
+        needsSkills
+          ? prisma.job_search_index.findUnique({
+              where: { job_id: id },
+              select: { required_skills: true }
+            }).catch(() => null)
+          : Promise.resolve(null),
+        needsSkills
+          ? prisma.$queryRaw<{ skill: string }[]>`
+              SELECT skill FROM job_required_skills WHERE job_id = ${id}::uuid
+            `.catch(() => [])
+          : Promise.resolve([])
       ]);
 
+      let employerProfile: any = null;
       if (emp || user) {
         employerProfile = {
           id: emp?.id || job.employer_id,
@@ -507,31 +508,27 @@ export const getJobById = async (c: Context) => {
           city: emp?.city || '',
           address: emp?.address || '',
           logoUrl: user?.profile_image_url || null,
-          phoneNumber: user?.phone_number || null,
-          email: user?.email || null
+          phoneNumber: authUser ? (user?.phone_number || null) : null,
+          email: authUser ? (user?.email || null) : null
         };
       }
-    }
 
-    // Resolve skills from jobs.required_skills, job_search_index, or job_required_skills
-    let rawSkillsStr = (job as any).required_skills;
-    if (!rawSkillsStr || String(rawSkillsStr).trim() === '') {
-      const indexed = await prisma.job_search_index.findUnique({
-        where: { job_id: id },
-        select: { required_skills: true }
-      }).catch(() => null);
-      if (indexed?.required_skills) {
+      let rawSkillsStr = (job as any).required_skills;
+      if ((!rawSkillsStr || String(rawSkillsStr).trim() === '') && indexed?.required_skills) {
         rawSkillsStr = indexed.required_skills;
       }
-    }
-    if (!rawSkillsStr || String(rawSkillsStr).trim() === '') {
-      const skillsRows = await prisma.$queryRaw<{ skill: string }[]>`
-        SELECT skill FROM job_required_skills WHERE job_id = ${id}::uuid
-      `.catch(() => []);
-      if (skillsRows.length > 0) {
+      if ((!rawSkillsStr || String(rawSkillsStr).trim() === '') && Array.isArray(skillsRows) && skillsRows.length > 0) {
         rawSkillsStr = skillsRows.map(r => r.skill).join(', ');
       }
-    }
+
+      return { employerProfile, rawSkillsStr };
+    };
+
+    const { employerProfile, rawSkillsStr: resolvedSkills } = (!authUser && job.status === 'OPEN')
+      ? await cacheService.getOrLoad(CacheKeys.jobDetail(id), CacheTTL.jobDetail, loadDetails)
+      : await loadDetails();
+
+    let rawSkillsStr = resolvedSkills;
     if (!rawSkillsStr || String(rawSkillsStr).trim() === '') {
       const text = `${job.title || ''} ${job.industry || ''} ${job.description || ''}`.toLowerCase();
       let defaultSkills = ['Safety Protocol', 'Quality Inspection', 'Punctuality', 'Tool Maintenance'];
