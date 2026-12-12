@@ -397,20 +397,6 @@ export const JobSearchResultCard: React.FC<JobSearchResultCardProps> = ({
 
               <div className="flex items-center gap-1.5 text-xs text-[#717784] dark:text-zinc-400 font-medium truncate flex-wrap">
                 <span className="text-[#0a0a0a] dark:text-zinc-200 font-semibold">{companyName}</span>
-                {job.isExternal ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 dark:bg-sky-950/40 text-blue-700 dark:text-sky-300 text-[10px] font-semibold border border-blue-200 dark:border-sky-900/50 shadow-2xs">
-                    <Globe className="w-3 h-3 text-blue-600 dark:text-sky-400" />
-                    <span>{job.sourceName || 'Verified Partner'}</span>
-                  </span>
-                ) : null}
-                {job.alternateSources && job.alternateSources.length > 1 ? (
-                  <span 
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400 text-[10px] font-medium border border-slate-200 dark:border-zinc-700"
-                    title={`Also cross-verified on: ${job.alternateSources.map((s) => s.sourceName).join(', ')}`}
-                  >
-                    <span>+{job.alternateSources.length - 1} Sources</span>
-                  </span>
-                ) : null}
                 <span className="text-[#e6e8ec] dark:text-zinc-700">•</span>
                 <span className="inline-flex items-center gap-1 text-[#717784] dark:text-zinc-400 truncate">
                   <MapPin className="w-3.5 h-3.5 text-[#2563c9] dark:text-sky-400" />
